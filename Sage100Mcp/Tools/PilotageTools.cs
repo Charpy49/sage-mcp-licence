@@ -220,15 +220,18 @@ public sealed class PilotageTools
     public static async Task<string> DevisClientsEnCours(
         SageDatabaseRegistry registry,
         [Description("Nombre de clients affichés (défaut 30).")] int? limite = null,
-        [Description("Date d'émission minimale AAAA-MM-JJ (vide = tous les devis en cours, sans limite d'ancienneté).")] string? date_debut = null,
+        [Description("Date d'émission minimale AAAA-MM-JJ (vide = limitée par anciennete_max_mois).")] string? date_debut = null,
         [Description("Date d'émission maximale AAAA-MM-JJ (vide = pas de limite).")] string? date_fin = null,
         [Description("Ancienneté en mois au-delà de laquelle un devis est signalé comme à relancer (défaut 3).")] int? mois_relance = null,
+        [Description("Sans date_debut, ne retient que les devis de moins de N mois (défaut 12 ; 0 = tous, y compris les très anciens jamais clôturés).")] int? anciennete_max_mois = null,
         [Description("Nom de la base Sage (vide = base par défaut).")] string? base_sage = null,
         CancellationToken ct = default)
     {
         var n = Math.Clamp(limite ?? 30, 1, 300);
         var mois = Math.Clamp(mois_relance ?? 3, 1, 120);
-        DateTime? from = string.IsNullOrWhiteSpace(date_debut) ? null : SagePeriod.ParseDate(date_debut, DateTime.Today);
+        var maxMois = Math.Clamp(anciennete_max_mois ?? 12, 0, 600);
+        DateTime? from = !string.IsNullOrWhiteSpace(date_debut) ? SagePeriod.ParseDate(date_debut, DateTime.Today)
+            : maxMois > 0 ? DateTime.Today.AddMonths(-maxMois) : null;
         DateTime? to = string.IsNullOrWhiteSpace(date_fin)
             ? null
             : SagePeriod.ParseDate(date_fin, DateTime.Today).AddDays(1).AddTicks(-1);
@@ -275,7 +278,10 @@ public sealed class PilotageTools
 
         return $"## Devis clients en cours{periode}\n\n" + table +
                $"\n**Total potentiel : {SageFormat.Euro(total)}** sur {totalNb} devis ({rows.Count} clients affichés)" +
-               $"\n**À relancer (plus de {mois} mois) : {totalNbRelance} devis pour {SageFormat.Euro(totalRelance)}**";
+               $"\n**À relancer (plus de {mois} mois) : {totalNbRelance} devis pour {SageFormat.Euro(totalRelance)}**" +
+               (string.IsNullOrWhiteSpace(date_debut) && maxMois > 0
+                   ? $"\n\n*Devis de moins de {maxMois} mois seulement : anciennete_max_mois = 0 pour inclure les plus anciens, jamais clôturés.*"
+                   : "");
     }
 
     [McpServerTool(Name = "sage_clients_inactifs")]

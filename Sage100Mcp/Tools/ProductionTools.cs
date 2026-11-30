@@ -19,7 +19,7 @@ namespace Sage100Mcp.Tools;
 /// </list>
 /// </summary>
 [McpServerToolType]
-public sealed class ProductionTools
+public sealed partial class ProductionTools
 {
     [McpServerTool(Name = "sage_fabrications")]
     [Description("Volumes fabriqués d'après les bons de fabrication Sage : nombre de fabrications, quantités " +

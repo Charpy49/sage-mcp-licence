@@ -53,12 +53,14 @@ public static class Plans
         "sage_comparatif_ventes", "sage_analyse_abc_clients", "sage_nouveaux_clients", "sage_panier_moyen",
         "sage_commandes_clients_en_cours", "sage_commandes_clients_detail", "sage_devis_clients_en_cours",
         "sage_clients_inactifs", "sage_fiche_client", "sage_detail_facture",
+        "sage_devis_clients", "sage_detail_devis", "sage_taux_transformation_devis",
         // Achats (pendants des outils de vente)
         "sage_achats_factures_par_mois", "sage_top_articles_achetes", "sage_achats_par_famille",
         "sage_achats_par_departement", "sage_achats_par_acheteur", "sage_comparatif_achats",
         "sage_analyse_abc_fournisseurs", "sage_nouveaux_fournisseurs", "sage_facture_moyenne_achats",
         "sage_commandes_fournisseurs_en_cours", "sage_commandes_fournisseurs_detail", "sage_demandes_achat_en_cours",
         "sage_fournisseurs_inactifs", "sage_fiche_fournisseur", "sage_detail_facture_fournisseur",
+        "sage_demandes_achat", "sage_detail_demande_achat", "sage_taux_transformation_demandes_achat",
         "sage_stock_inventaire", "sage_articles_en_rupture", "sage_articles_dormants",
     ];
 
