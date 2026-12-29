@@ -360,7 +360,7 @@ public sealed partial class ProductionTools
         if (info is null)
         {
             var proches = await registry.QueryAsync(base_sage,
-                "SELECT TOP (10) AR_Ref, AR_Design FROM F_ARTICLE WHERE AR_Ref LIKE @x OR AR_Design LIKE @x ORDER BY AR_Ref",
+                "SELECT TOP (10) AR_Ref, AR_Design FROM F_ARTICLE WHERE AR_Ref LIKE @x OR AR_Design LIKE @x ORDER BY AR_Ref OPTION (MAXDOP 1)",
                 new Dictionary<string, object?> { ["@x"] = $"%{article.Trim()}%" }, ct);
             return $"Aucun article de référence « {article.Trim()} »." + (proches.Count == 0 ? "" :
                 " Articles approchants : " + string.Join(", ", proches.Select(p => $"`{Txt(p["AR_Ref"])}` ({Txt(p["AR_Design"])})")) + ".");

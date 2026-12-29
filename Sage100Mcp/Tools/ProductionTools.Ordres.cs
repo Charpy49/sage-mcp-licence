@@ -522,10 +522,13 @@ public sealed partial class ProductionTools
         if (nbNomenclat > 0)
         {
             var rows = await registry.QueryAsync(baseSage,
-                @"SELECT TOP (10) n.AR_Ref, MAX(a.AR_Design) AS Design, COUNT(DISTINCT n.NO_RefDet) AS Nb
-                  FROM F_NOMENCLAT n LEFT JOIN F_ARTICLE a ON a.AR_Ref = n.AR_Ref
+                // Agrégé avant la jointure et en série : en parallèle, cette recherche ne rendait jamais la main.
+                @"SELECT TOP (10) n.AR_Ref, a.AR_Design AS Design, n.Nb
+                  FROM (SELECT AR_Ref, COUNT(DISTINCT NO_RefDet) AS Nb FROM F_NOMENCLAT GROUP BY AR_Ref) n
+                  LEFT JOIN F_ARTICLE a ON a.AR_Ref = n.AR_Ref
                   WHERE n.AR_Ref LIKE @x OR a.AR_Design LIKE @x
-                  GROUP BY n.AR_Ref ORDER BY n.AR_Ref", prms, ct);
+                  ORDER BY n.AR_Ref
+                  OPTION (MAXDOP 1)", prms, ct);
             if (rows.Count > 0)
                 sb.Append("\n\nArticles à nomenclature approchants : " + string.Join(", ", rows.Select(r =>
                 {
