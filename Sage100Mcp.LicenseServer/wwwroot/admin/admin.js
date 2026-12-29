@@ -31,8 +31,10 @@ const TOOL_GROUPS = [
   ['Stock', ['sage_stock_inventaire', 'sage_articles_en_rupture']],
   ['Production', ['sage_fabrications', 'sage_cout_revient_fabrication', 'sage_nomenclature_constatee',
     'sage_cas_emploi_composant', 'sage_ordres_fabrication_en_cours', 'sage_ordre_fabrication_detail',
-    'sage_besoins_composants', 'sage_nomenclature']],
+    'sage_besoins_composants', 'sage_nomenclature', 'sage_faisabilite_fabrication',
+    'sage_fiche_article_fabrication']],
   ['Référentiel', ['sage_lister_bases', 'sage_lister_journaux', 'sage_rechercher_comptes', 'sage_rechercher_tiers']],
+  ['Requêtes libres', ['sage_modeles', 'sage_modele_detail', 'sage_requete', 'sage_infos_libres']],
 ];
 
 const KEY_STORAGE = 'sage-licences-admin-key';

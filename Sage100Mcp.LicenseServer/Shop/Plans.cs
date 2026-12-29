@@ -62,6 +62,9 @@ public static class Plans
         "sage_fournisseurs_inactifs", "sage_fiche_fournisseur", "sage_detail_facture_fournisseur",
         "sage_demandes_achat", "sage_detail_demande_achat", "sage_taux_transformation_demandes_achat",
         "sage_stock_inventaire", "sage_articles_en_rupture", "sage_articles_dormants",
+        // Requêtes libres et informations libres : le serveur MCP y masque l'objet ordre_fabrication, propre à l'offre
+        // Production (ObjetSage.OutilRequis).
+        "sage_modeles", "sage_modele_detail", "sage_requete", "sage_infos_libres",
     ];
 
     public static readonly IReadOnlyList<Plan> All =

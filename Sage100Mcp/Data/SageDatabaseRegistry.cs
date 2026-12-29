@@ -47,7 +47,8 @@ public sealed class SageDatabaseRegistry
         string? databaseName,
         string sql,
         IReadOnlyDictionary<string, object?>? parameters = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int timeoutSeconds = 120)
     {
         GuardReadOnly(sql);
         var db = Resolve(databaseName);
@@ -64,7 +65,7 @@ public sealed class SageDatabaseRegistry
 
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
-        command.CommandTimeout = 120;
+        command.CommandTimeout = timeoutSeconds;
         if (parameters is not null)
         {
             foreach (var (key, value) in parameters)
@@ -99,17 +100,20 @@ public sealed class SageDatabaseRegistry
                 "Opération refusée : le serveur Sage MCP est en lecture seule (SELECT uniquement).");
 
         // Interdit les mots-clés de modification, même via injection dans un SELECT.
+        if (MotInterdit(sql) is { } mot)
+            throw new InvalidOperationException(
+                $"Opération refusée (lecture seule) : mot-clé interdit détecté ({mot}).");
+    }
+
+    /// <summary>Premier mot-clé de modification présent dans le texte, ou <c>null</c>.</summary>
+    internal static string? MotInterdit(string sql)
+    {
         string[] forbidden =
         {
             " INSERT ", " UPDATE ", " DELETE ", " MERGE ", " DROP ", " ALTER ", " CREATE ",
             " TRUNCATE ", " EXEC ", " EXECUTE ", " GRANT ", " REVOKE ", " INTO "
         };
         var upper = $" {sql.ToUpperInvariant().Replace("\r", " ").Replace("\n", " ").Replace("\t", " ")} ";
-        foreach (var word in forbidden)
-        {
-            if (upper.Contains(word))
-                throw new InvalidOperationException(
-                    $"Opération refusée (lecture seule) : mot-clé interdit détecté ({word.Trim()}).");
-        }
+        return forbidden.FirstOrDefault(upper.Contains)?.Trim();
     }
 }

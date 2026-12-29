@@ -5,6 +5,12 @@ using Sage100Mcp.Hosting;
 
 namespace Sage100Mcp.Licensing;
 
+/// <summary>Outils ouverts par la licence ; <c>null</c> = tous.</summary>
+public sealed record OutilsAutorises(IReadOnlyCollection<string>? Noms)
+{
+    public bool Autorise(string? outil) => outil is null || Noms is null || Noms.Contains(outil);
+}
+
 /// <summary>
 /// Point unique de la vérification de licence, partagé par les deux transports (stdio et HTTP).
 /// Modifier ici agit sur stdio <b>et</b> HTTP à la fois.
@@ -66,6 +72,9 @@ public static class LicenseGate
     /// </summary>
     public static void RestrictTools(IServiceCollection services, LicenseValidationResult? license)
     {
+        // Les requêtes libres s'en servent pour ne pas ouvrir un objet dont les outils ne sont pas dans la licence.
+        services.AddSingleton(new OutilsAutorises(license?.AllowedTools));
+
         if (license?.AllowedTools is { } allowedTools)
         {
             services.PostConfigure<McpServerOptions>(options =>

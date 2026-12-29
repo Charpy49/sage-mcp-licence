@@ -576,16 +576,18 @@ public sealed partial class ProductionTools
     }
 
     /// <summary>
-    /// Nomenclature déclarée d'un composé : composant → quantité. F_NOMENCLAT porte une ligne par gamme (énuméré)
-    /// de l'article ou du composant, d'où une fourchette « 1 à 3 » quand la quantité varie d'une gamme à l'autre.
+    /// Nomenclature déclarée d'un composé : composant → quantité. Les énumérés du composant s'additionnent
+    /// (kit de tailles) ; d'où une fourchette « 1 à 3 » seulement quand la quantité varie selon l'énuméré du composé.
     /// </summary>
     private static async Task<Dictionary<string, string>> NomenclatureDeclareeAsync(
         SageDatabaseRegistry registry, string? baseSage, string compose, CancellationToken ct)
     {
         var rows = await registry.QueryAsync(baseSage,
-            @"SELECT NO_RefDet, MIN(NO_Qte) AS QteMin, MAX(NO_Qte) AS QteMax
-              FROM F_NOMENCLAT WHERE AR_Ref = @compose
-              GROUP BY NO_RefDet ORDER BY MIN(NO_Ordre)",
+            @"SELECT NO_RefDet, MIN(Qte) AS QteMin, MAX(Qte) AS QteMax
+              FROM (SELECT NO_RefDet, SUM(NO_Qte) AS Qte, MIN(NO_Ordre) AS Ordre
+                    FROM F_NOMENCLAT WHERE AR_Ref = @compose
+                    GROUP BY NO_RefDet, AG_No1Comp, AG_No2Comp) n
+              GROUP BY NO_RefDet ORDER BY MIN(Ordre)",
             new Dictionary<string, object?> { ["@compose"] = compose }, ct);
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in rows) result[SageFormat.Text(r["NO_RefDet"])] = QteNomenclature(r);

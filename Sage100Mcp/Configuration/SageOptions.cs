@@ -6,6 +6,12 @@ public sealed class SageOptions
     public const string SectionName = "Sage";
 
     public List<SageDatabaseOptions> Databases { get; set; } = new();
+
+    /// <summary>
+    /// Informations libres à ne jamais montrer : « F_COMPTET.Taux de commissions » (une table) ou
+    /// « Taux de commissions » (toutes les tables). Accents, casse et ponctuation indifférents.
+    /// </summary>
+    public List<string> InfosLibresMasquees { get; set; } = new();
 }
 
 /// <summary>Configuration d'une base Sage 100 (SQL Server) accessible en lecture seule.</summary>

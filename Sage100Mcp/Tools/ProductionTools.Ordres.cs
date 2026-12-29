@@ -155,7 +155,7 @@ public sealed partial class ProductionTools
         sb.Append($"\n*{string.Join(", ", parType)}. Retard calculé par rapport au {SageFormat.Date(today)}.");
         var sansComposant = ordres.Count(o => o.NbComposants == 0);
         if (sansComposant > 0)
-            sb.Append($" {sansComposant:N0} ordre(s) sans ligne de composant : nomenclature non éclatée dans le document.");
+            sb.Append($" {sansComposant:N0} ordre(s) sans ligne de composant : composants déjà tous sortis (bon de même numéro) ou nomenclature non éclatée.");
         sb.Append("*\n");
         return sb.ToString();
     }
@@ -246,7 +246,7 @@ public sealed partial class ProductionTools
 
                 if (composants.Count == 0)
                 {
-                    sb.Append("*Aucune ligne de composant : la nomenclature n'est pas éclatée dans ce document.*\n");
+                    sb.Append("*Aucune ligne de composant : déjà tous sortis si un bon de fabrication porte le même numéro, sinon nomenclature non éclatée.*\n");
                     continue;
                 }
 
@@ -405,116 +405,6 @@ public sealed partial class ProductionTools
         return sb.ToString();
     }
 
-    [McpServerTool(Name = "sage_nomenclature")]
-    [Description("Nomenclature déclarée d'un article fabriqué (fiche nomenclature Sage, F_NOMENCLAT), éclatée sur " +
-                 "plusieurs niveaux : composants, quantité par unité et pour la quantité demandée, stock et " +
-                 "disponible. Indique combien d'unités peuvent être fabriquées avec le stock disponible et quel " +
-                 "composant limite. Pour la consommation réellement constatée dans les bons, voir " +
-                 "sage_nomenclature_constatee.")]
-    public static async Task<string> Nomenclature(
-        SageDatabaseRegistry registry,
-        [Description("Référence exacte de l'article fabriqué (composé).")] string? article = null,
-        [Description("Quantité à fabriquer pour le calcul des besoins (défaut 1).")] decimal? quantite = null,
-        [Description("Nombre de niveaux à éclater (défaut 5, 1 = composants directs seulement).")] int? niveaux = null,
-        [Description("Nom de la base Sage (vide = base par défaut).")] string? base_sage = null,
-        CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(article))
-            return "Indiquez la référence de l'article fabriqué (paramètre `article`).";
-        var reference = article.Trim();
-        var qteDemandee = quantite is > 0 ? quantite.Value : 1m;
-        var maxNiveaux = Math.Clamp(niveaux ?? 5, 1, 10);
-
-        // Éclatement niveau par niveau ; chaque composé n'est éclaté qu'une fois (garde contre les cycles).
-        var parCompose = new Dictionary<string, List<LienNomenclature>>(StringComparer.OrdinalIgnoreCase);
-        var aEclater = new List<string> { reference };
-        for (var niveau = 1; niveau <= maxNiveaux && aEclater.Count > 0; niveau++)
-        {
-            var prms = new Dictionary<string, object?>();
-            for (var i = 0; i < aEclater.Count && i < 500; i++) prms[$"@a{i}"] = aEclater[i];
-            var rows = await registry.QueryAsync(base_sage,
-                $@"SELECT AR_Ref, NO_RefDet, MIN(NO_Qte) AS QteMin, MAX(NO_Qte) AS QteMax, MAX(NO_Type) AS Fixe,
-                          MIN(NO_Ordre) AS Ordre, MAX(NO_Commentaire) AS Commentaire
-                   FROM F_NOMENCLAT WHERE AR_Ref IN ({string.Join(", ", prms.Keys)})
-                   GROUP BY AR_Ref, NO_RefDet", prms, ct);
-            foreach (var g in rows.GroupBy(r => SageFormat.Text(r["AR_Ref"]), StringComparer.OrdinalIgnoreCase))
-                parCompose[g.Key] = g.OrderBy(r => SageFormat.ToLong(r["Ordre"]))
-                    .Select(r => new LienNomenclature(SageFormat.Text(r["NO_RefDet"]),
-                        SageFormat.ToDecimal(r["QteMin"]), SageFormat.ToDecimal(r["QteMax"]),
-                        SageFormat.ToLong(r["Fixe"]) == 1, SageFormat.Text(r["Commentaire"])))
-                    .ToList();
-            aEclater = rows.Select(r => SageFormat.Text(r["NO_RefDet"]))
-                .Where(r => r.Length > 0 && !parCompose.ContainsKey(r))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        }
-
-        if (!parCompose.TryGetValue(reference, out var directs) || directs.Count == 0)
-            return await SansNomenclatureAsync(registry, base_sage, reference, ct);
-
-        // Aplatissement en arbre (parcours en profondeur), quantités cumulées depuis le haut.
-        var arbre = new List<NoeudNomenclature>();
-        void Parcourir(string compose, decimal qteParent, int niveau, HashSet<string> chemin)
-        {
-            foreach (var lien in parCompose.GetValueOrDefault(compose) ?? [])
-            {
-                var qteTotale = lien.Fixe ? lien.QteMax : lien.QteMax * qteParent;
-                var eclate = parCompose.ContainsKey(lien.Ref) && niveau < maxNiveaux && !chemin.Contains(lien.Ref);
-                arbre.Add(new NoeudNomenclature(niveau, lien, qteTotale, eclate));
-                if (eclate)
-                {
-                    chemin.Add(lien.Ref);
-                    Parcourir(lien.Ref, qteTotale, niveau + 1, chemin);
-                    chemin.Remove(lien.Ref);
-                }
-            }
-        }
-        Parcourir(reference, qteDemandee, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { reference });
-
-        var refs = arbre.Select(a => a.Lien.Ref).Append(reference).ToList();
-        var designations = await DesignationsAsync(registry, base_sage, refs, ct);
-        var stock = await StockAsync(registry, base_sage, refs, ct);
-        StockArticle S(string r) => stock.GetValueOrDefault(r) ?? StockArticle.Vide;
-
-        var sb = new StringBuilder();
-        var designation = designations.GetValueOrDefault(reference, "");
-        sb.Append($"## Nomenclature de {Txt(reference)}{(designation.Length > 0 ? $" — {Txt(designation)}" : "")}\n\n");
-        sb.Append($"Quantité calculée : **{Qte(qteDemandee)}** · stock du composé {Qte(S(reference).Sto)}, " +
-                  $"disponible {Qte(S(reference).Disponible)}" +
-                  (S(reference).Com != 0 ? $", en commande / fabrication {Qte(S(reference).Com)}" : "") + "\n\n");
-        var gammes = arbre.Any(a => a.Lien.QteMin != a.Lien.QteMax);
-        var fixes = arbre.Any(a => a.Lien.Fixe);
-        sb.Append(Tableau(arbre,
-            ("Niv.", a => a.Niveau.ToString(CultureInfo.InvariantCulture)),
-            ("Composant", a => $"{new string('·', (a.Niveau - 1) * 2)}{(a.Niveau > 1 ? " " : "")}{Txt(a.Lien.Ref)}{(a.Eclate ? " ▸" : "")}"),
-            ("Désignation", a => Txt(designations.GetValueOrDefault(a.Lien.Ref, a.Lien.Commentaire))),
-            ("Qté / unité", a => (a.Lien.QteMin == a.Lien.QteMax ? Qte(a.Lien.QteMax) : $"{Qte(a.Lien.QteMin)} à {Qte(a.Lien.QteMax)}") + (a.Lien.Fixe ? " (fixe)" : "")),
-            ($"Qté pour {Qte(qteDemandee)}", a => Qte(a.QteTotale)),
-            ("Stock", a => Qte(S(a.Lien.Ref).Sto)),
-            ("Disponible", a => Qte(S(a.Lien.Ref).Disponible)),
-            ("Couvert", a => a.Eclate ? "" : S(a.Lien.Ref).Disponible >= a.QteTotale ? "✅" : "❌")));
-
-        // Capacité : composants directs à quantité proportionnelle, limités par le disponible.
-        var capacites = directs.Where(l => !l.Fixe && l.QteMax > 0)
-            .Select(l => new { l.Ref, Capacite = Math.Floor(Math.Max(0, S(l.Ref).Disponible) / l.QteMax) })
-            .OrderBy(c => c.Capacite).ToList();
-        if (capacites.Count > 0)
-        {
-            var limitant = capacites[0];
-            sb.Append($"\n**Fabricable avec le disponible des composants directs : {Qte(limitant.Capacite)} unité(s)** " +
-                      $"— composant limitant : `{Txt(limitant.Ref)}`" +
-                      (designations.GetValueOrDefault(limitant.Ref, "") is { Length: > 0 } dl ? $" ({Txt(dl)})" : "") + "\n");
-        }
-        var nonCouverts = arbre.Count(a => !a.Eclate && S(a.Lien.Ref).Disponible < a.QteTotale);
-        sb.Append($"\n**{arbre.Count:N0} lignes sur {arbre.Max(a => a.Niveau)} niveau(x) · {nonCouverts:N0} composant(s) " +
-                  $"non couverts par le disponible pour {Qte(qteDemandee)} unité(s)**\n");
-        sb.Append("\n*▸ = sous-ensemble éclaté au niveau suivant. Disponible = stock − réservé, tous dépôts. " +
-                  "La couverture est vérifiée composant par composant, sans cumuler un même composant présent à plusieurs niveaux.");
-        if (gammes) sb.Append(" Quantité variable selon la gamme : le calcul retient la plus forte.");
-        if (fixes) sb.Append(" Quantité fixe : indépendante de la quantité fabriquée.");
-        sb.Append("*\n");
-        return sb.ToString();
-    }
-
     // ---------------------------------------------------------------------------------------------------------
 
     private sealed record OrdreFab(int Type, string Piece, DateTime Cree, DateTime? Prevue, string Compose,
@@ -522,10 +412,6 @@ public sealed partial class ProductionTools
     {
         public int? Retard(DateTime today) => Prevue is DateTime p && p < today ? (today - p).Days : null;
     }
-
-    private sealed record LienNomenclature(string Ref, decimal QteMin, decimal QteMax, bool Fixe, string Commentaire);
-
-    private sealed record NoeudNomenclature(int Niveau, LienNomenclature Lien, decimal QteTotale, bool Eclate);
 
     private sealed record StockArticle(decimal Sto, decimal Res, decimal Com)
     {
@@ -631,7 +517,8 @@ public sealed partial class ProductionTools
         if (nbNomenclat == 0)
             sb.Append(" Aucune nomenclature n'est saisie dans ce dossier (fiches nomenclatures vides).");
         if (nbBons > 0)
-            sb.Append($" L'article figure dans des bons de fabrication : sage_nomenclature_constatee reconstitue sa nomenclature réelle.");
+            sb.Append(" L'article figure dans des bons de fabrication, mais aucune consommation de composant " +
+                      "exploitable n'y a été trouvée.");
         if (nbNomenclat > 0)
         {
             var rows = await registry.QueryAsync(baseSage,
